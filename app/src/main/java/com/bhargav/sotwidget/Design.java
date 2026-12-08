@@ -99,6 +99,14 @@ final class Design {
     case "24h timeline":case "Hourly bars":{
      float top=y;if(l.label){p.setColor(alpha(col,70));drawText(c,p,l.type.equals("24h timeline")?"Activity today":l.type,x,y,w,fs,l.align);top+=fs*1.5f;}
      float bottom=y+h-(l.timestamps?fs*1.25f:0);float bh=Math.max(2,Math.min(bottom-top,l.type.equals("24h timeline")?base*.027f:bottom-top));
+     float overhang=0;
+     if(l.type.equals("24h timeline")&&l.nowMarker){
+      // Reserve equal room on both sides of the track inside the layer clip.
+      float available=Math.max(0,bottom-top);
+      bh=Math.min(bh,available/1.9f);
+      overhang=bh*.45f;
+      top+=overhang;
+     }
      if(l.type.equals("24h timeline")){
       p.setColor(alpha(col,15));c.drawRoundRect(x,top,x+w,top+bh,bh/2,bh/2,p);p.setColor(col);
       for(long[] r:s.intervals){float a=(r[0]-s.start)/(float)(s.end-s.start),z=(r[1]-s.start)/(float)(s.end-s.start);float left=x+w*a,right=x+w*z;c.drawRoundRect(left,top,Math.min(x+w,Math.max(left+1,right)),top+bh,Math.min(bh/2,1.5f),Math.min(bh/2,1.5f),p);}
@@ -106,19 +114,14 @@ final class Design {
       // The same local geometry rotates with the timeline layer.
       if(l.nowMarker){
        float fraction=clamp((s.now-s.start)/(double)Math.max(1,s.end-s.start),0,1);
-       float marker=Math.max(1.5f,Math.min(w,bh*l.markerWidth/100f));
+       float marker=Math.min(w,Math.max(1.5f,bh*l.markerWidth/100f));
        float at=clamp(x+w*fraction,x+marker/2,x+w-marker/2);
-       float low=Math.min(bottom,top+bh*1.55f);
-       low=Math.max(top+bh,low);
-       // Inset the outline to keep midnight and end-of-day markers visible.
-       float edge=Math.max(.5f,marker*.23f);
-       p.setColor(alpha(0xff111820,l.opacity));
-       c.drawRect(Math.max(x,at-marker/2-edge),top,Math.min(x+w,at+marker/2+edge),Math.min(y+h,low),p);
-       p.setColor(alpha(0xffffffff,l.opacity));
-       c.drawRect(at-marker/2,top,at+marker/2,Math.min(y+h,low),p);
+       // A solid blue cursor centered on the track; rotation preserves symmetry.
+       p.setColor(alpha(0xff4da3ff,l.opacity));
+       c.drawRect(at-marker/2,top-overhang,at+marker/2,top+bh+overhang,p);
       }
      }else{for(int i=0;i<24;i++){long a=s.start+(s.end-s.start)*i/24,z=s.start+(s.end-s.start)*(i+1)/24,total=0;for(long[] r:s.intervals)total+=Math.max(0,Math.min(z,r[1])-Math.max(a,r[0]));float xx=x+i*w/24,bw=w/24*.72f;p.setColor(alpha(col,15));c.drawRect(xx,top,xx+bw,top+bh,p);p.setColor(col);c.drawRect(xx,top+bh*(1-total/(float)(z-a)),xx+bw,top+bh,p);}}
-     if(l.timestamps){p.setColor(alpha(col,60));for(int i=0;i<=4;i++){String t=String.format(Locale.US,"%02d",i*6);p.setTextSize(fs*.8f);float xx=x+w*i/4;float tw=p.measureText(t);c.drawText(t,Math.min(x+w-tw,Math.max(x,xx-tw/2)),top+bh+fs*1.1f,p);}}c.restore();continue;}
+     if(l.timestamps){p.setColor(alpha(col,60));for(int i=0;i<=4;i++){String t=String.format(Locale.US,"%02d",i*6);p.setTextSize(fs*.8f);float xx=x+w*i/4;float tw=p.measureText(t);c.drawText(t,Math.min(x+w-tw,Math.max(x,xx-tw/2)),top+bh+overhang+fs*1.1f,p);}}c.restore();continue;}
     case "Top apps":{
      float top=y;if(l.label){p.setColor(alpha(col,70));drawText(c,p,appCount==1?"Most used app":"Most used apps",x,top,w,fs,l.align);top+=fs*1.6f;}List<Map.Entry<String,Long>> a=s.ranked();int n=Math.min(appCount,a.size());
      if(n==0){p.setColor(alpha(col,75));drawText(c,p,s.permitted?"No app data yet":"Grant usage access",x,top,w,fs,l.align);}
