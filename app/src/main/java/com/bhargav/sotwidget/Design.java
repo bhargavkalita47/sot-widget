@@ -45,7 +45,7 @@ final class Design {
  static Typeface face(Context c,String f){try{if(f.startsWith("file:"))return Typeface.createFromFile(new File(c.getFilesDir(),new File(f.substring(5)).getName()));}catch(Exception ignored){}return Typeface.create(f.startsWith("file:")?"sans-serif":f,Typeface.NORMAL);}
  Bitmap render(Context ctx,Usage.Snapshot s,int width,int height){Bitmap b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);draw(ctx,c,s,width,height);return b;}
  void draw(Context ctx,Canvas c,Usage.Snapshot s,float W,float H){
-  float base=Math.min(W,H);Paint p=new Paint(3);p.setColor(alpha(background,opacity));float r=base*corner/100f;c.drawRoundRect(0,0,W,H,r,r,p);
+  float base=Math.min(W,H);Paint p=new Paint(3);p.setColor(alpha(background,opacity));float cornerRadius=base*corner/100f;c.drawRoundRect(0,0,W,H,cornerRadius,cornerRadius,p);
   for(Layer l:layers){if(!l.visible)continue;float x=W*l.x/100,y=H*l.y/100,w=W*l.w/100,h=H*l.h/100;int col=alpha(l.color,l.opacity);
    c.save();c.rotate(l.rotation,x+w/2,y+h/2);c.clipRect(x,y,x+w,y+h);p.setColor(col);p.setTypeface(face(ctx,l.font));p.setStrokeWidth(Math.max(1,base*l.size/500));float fs=base*l.size/100;
    String value="";
