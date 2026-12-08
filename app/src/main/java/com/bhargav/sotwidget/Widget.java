@@ -13,8 +13,39 @@ import java.util.concurrent.*;
 public class Widget extends AppWidgetProvider {
  static final String REFRESH="com.bhargav.sotwidget.REFRESH";
  static final ExecutorService worker=Executors.newSingleThreadExecutor();
- static int[] ids(Context c){return AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c,Widget.class));}
- static void refresh(Context c){Context app=c.getApplicationContext();if(ids(app).length>0)worker.execute(()->update(app,ids(app)));}
+ static final String PINNED="com.bhargav.sotwidget.PINNED";
+ static ComponentName provider(Context c,boolean rail){return new ComponentName(c,rail?VerticalWidget.class:Widget.class);}
+ static synchronized void remember(Context c,int id,boolean rail){
+  if(id<=0)return;
+  android.content.SharedPreferences p=c.getSharedPreferences("widget_registry",0);
+  Set<String> known=new HashSet<>(p.getStringSet("ids",Collections.emptySet()));
+  known.add(Integer.toString(id));p.edit().putStringSet("ids",known).putBoolean("rail_"+id,rail).apply();
+ }
+ static synchronized void forget(Context c,int id){
+  android.content.SharedPreferences p=c.getSharedPreferences("widget_registry",0);
+  Set<String> known=new HashSet<>(p.getStringSet("ids",Collections.emptySet()));
+  known.remove(Integer.toString(id));p.edit().putStringSet("ids",known).remove("rail_"+id).apply();
+ }
+ static boolean isVertical(Context c,int id){
+  if(id<=0)return false;
+  AppWidgetProviderInfo info=AppWidgetManager.getInstance(c).getAppWidgetInfo(id);
+  if(info!=null)return provider(c,true).equals(info.provider);
+  return c.getSharedPreferences("widget_registry",0).getBoolean("rail_"+id,false);
+ }
+ static synchronized int[] ids(Context c){
+  AppWidgetManager mgr=AppWidgetManager.getInstance(c);TreeSet<Integer> active=new TreeSet<>();
+  for(boolean rail:new boolean[]{false,true}){
+   for(int id:mgr.getAppWidgetIds(provider(c,rail))){active.add(id);remember(c,id,rail);}
+  }
+  // Some launcher callbacks arrive before the provider ID query is refreshed.
+  Set<String> known=c.getSharedPreferences("widget_registry",0).getStringSet("ids",Collections.emptySet());
+  for(String value:known){try{int id=Integer.parseInt(value);AppWidgetProviderInfo info=mgr.getAppWidgetInfo(id);
+    if(info!=null&&(provider(c,false).equals(info.provider)||provider(c,true).equals(info.provider)))active.add(id);
+   }catch(RuntimeException ignored){}}
+  int[] result=new int[active.size()];int n=0;for(int id:active)result[n++]=id;return result;
+ }
+ static void refresh(Context c){Context app=c.getApplicationContext();int[] active=ids(app);if(active.length>0)worker.execute(()->update(app,active));}
+ static void refreshOne(Context c,int id){Context app=c.getApplicationContext();if(id>0)worker.execute(()->update(app,new int[]{id}));}
  static void update(Context c,int[] ids){
   if(ids.length==0)return;Usage.Snapshot s=Usage.read(c);AppWidgetManager mgr=AppWidgetManager.getInstance(c);
   for(int id:ids){ArrayList<Bitmap> bitmaps=new ArrayList<>();try{
@@ -45,9 +76,14 @@ public class Widget extends AppWidgetProvider {
   Intent tap=new Intent(c,Widget.class).setAction(REFRESH).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id);
   v.setOnClickPendingIntent(R.id.widget_image,PendingIntent.getBroadcast(c,id,tap,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));return v;
  }
- @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){async(c,ids);}
- @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle o){async(c,new int[]{id});}
- @Override public void onReceive(Context c,Intent i){if(REFRESH.equals(i.getAction())){int id=i.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1);async(c,id<0?ids(c):new int[]{id});}else super.onReceive(c,i);}
+ @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)remember(c,id,this instanceof VerticalWidget);async(c,ids);}
+ @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle o){remember(c,id,this instanceof VerticalWidget);async(c,new int[]{id});}
+ @Override public void onReceive(Context c,Intent i){
+  if(PINNED.equals(i.getAction())){
+   int id=i.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1);
+   if(id>0){remember(c,id,isVertical(c,id));async(c,new int[]{id});}
+  }else if(REFRESH.equals(i.getAction())){int id=i.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1);async(c,id<0?ids(c):new int[]{id});}else super.onReceive(c,i);
+ }
  void async(Context c,int[] ids){PendingResult result=goAsync();Context app=c.getApplicationContext();worker.execute(()->{try{update(app,ids);}finally{result.finish();}});}
- @Override public void onDeleted(Context c,int[] ids){for(int id:ids)c.getSharedPreferences("designs",0).edit().remove("widget_"+id).apply();}
+ @Override public void onDeleted(Context c,int[] ids){for(int id:ids){forget(c,id);c.getSharedPreferences("designs",0).edit().remove("widget_"+id).apply();}}
 }

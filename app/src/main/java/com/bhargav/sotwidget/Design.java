@@ -48,7 +48,13 @@ final class Design {
  Layer add(String t,float x,float y,float w,float h,float size){Layer l=new Layer();l.type=t;l.x=x;l.y=y;l.w=w;l.h=h;l.size=size;layers.add(l);return l;}
  JSONObject json(){JSONObject o=new JSONObject();try{JSONArray a=new JSONArray();for(Layer l:layers)a.put(l.json());o.put("layers",a).put("background",background).put("opacity",opacity).put("appCount",appCount).put("aspect",aspect).put("corner",corner).put("presetName",presetName).put("fitContent",fitContent);}catch(Exception ignored){}return o;}
  static Design parse(String raw)throws JSONException{JSONObject o=new JSONObject(raw);Design d=new Design();d.background=o.optInt("background",d.background);d.opacity=(int)clamp(o.optInt("opacity",0),0,100);d.appCount=(int)clamp(o.optInt("appCount",3),1,8);d.aspect=(int)clamp(o.optInt("aspect",100),30,200);d.corner=(int)clamp(o.optInt("corner",6),0,25);d.presetName=o.optString("presetName","Custom");d.fitContent=o.optBoolean("fitContent",false);JSONArray a=o.getJSONArray("layers");if(a.length()>40)throw new JSONException("Maximum 40 layers");for(int i=0;i<a.length();i++)d.layers.add(Layer.parse(a.getJSONObject(i)));return d;}
- static Design load(Context c,int id){String raw=c.getSharedPreferences("designs",0).getString("widget_"+id,null);if(raw==null&&id!=0)raw=c.getSharedPreferences("designs",0).getString("widget_0",null);try{return parse(raw);}catch(Exception e){return preset(false);}}
+ static Design load(Context c,int id){
+  android.content.SharedPreferences prefs=c.getSharedPreferences("designs",0);
+  String raw=prefs.getString("widget_"+id,null);
+  boolean rail=Widget.isVertical(c,id);
+  if(raw==null&&id!=0){raw=prefs.getString("widget_0",null);if(rail){try{Design custom=parse(raw);if("Vertical Rail".equals(custom.presetName))return custom;}catch(Exception ignored){}return preset("Vertical Rail");}}
+  try{return parse(raw);}catch(Exception e){return preset(rail?"Vertical Rail":"Dashboard");}
+ }
  void save(Context c,int id){c.getSharedPreferences("designs",0).edit().putString("widget_"+id,json().toString()).apply();}
  static int alpha(int col,int opacity){return (col&0xffffff)|((int)(Color.alpha(col)*opacity/100f)<<24);}
  static Typeface face(Context c,String f){try{if(f.startsWith("file:"))return Typeface.createFromFile(new File(c.getFilesDir(),new File(f.substring(5)).getName()));}catch(Exception ignored){}return Typeface.create(f.startsWith("file:")?"sans-serif":f,Typeface.NORMAL);}

@@ -14,10 +14,10 @@ import java.util.*;
 
 public class Editor extends Activity {
  int id=0,selected=0; boolean configuring=false,building=false; Design design; Usage.Snapshot snapshot=new Usage.Snapshot();
- LinearLayout root,controls; Preview preview; Spinner layers; TextView status; final android.os.Handler handler=new android.os.Handler(Looper.getMainLooper());
- final Runnable pulse=new Runnable(){public void run(){loadStats();handler.postDelayed(this,60000);}};
- @Override public void onCreate(Bundle state){super.onCreate(state);int requested=getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID);configuring=requested!=AppWidgetManager.INVALID_APPWIDGET_ID;id=configuring?requested:0;if(configuring)setResult(RESULT_CANCELED);design=Design.load(this,id);snapshot.now=System.currentTimeMillis();snapshot.start=snapshot.now-1;snapshot.end=snapshot.now+86400000;show();}
- @Override public void onResume(){super.onResume();handler.removeCallbacks(pulse);handler.post(pulse);}
+ LinearLayout root,controls,widgetSelector; String widgetListSignature=""; Preview preview; Spinner layers; TextView status; final android.os.Handler handler=new android.os.Handler(Looper.getMainLooper());
+ final Runnable pulse=new Runnable(){public void run(){refreshWidgetSelector(false);loadStats();handler.postDelayed(this,60000);}};
+ @Override public void onCreate(Bundle state){super.onCreate(state);int requested=getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID);configuring=requested!=AppWidgetManager.INVALID_APPWIDGET_ID;id=configuring?requested:0;if(configuring)setResult(RESULT_CANCELED);else{int[] placed=Widget.ids(this);if(placed.length==1)id=placed[0];}design=Design.load(this,id);snapshot.now=System.currentTimeMillis();snapshot.start=snapshot.now-1;snapshot.end=snapshot.now+86400000;show();}
+ @Override public void onResume(){super.onResume();refreshWidgetSelector(true);handler.removeCallbacks(pulse);handler.post(pulse);}
  @Override public void onPause(){handler.removeCallbacks(pulse);super.onPause();}
  void loadStats(){Widget.worker.execute(()->{Usage.Snapshot s=Usage.read(this);runOnUiThread(()->{if(isFinishing()||isDestroyed())return;snapshot=s;if(preview!=null)preview.invalidate();if(status!=null)status.setText(s.permitted?(s.hasScreenEvents?"Live device data · "+s.duration(s.screen)+" today":"Usage access granted · waiting for screen events"):"Usage access required");});});}
  int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
@@ -41,7 +41,10 @@ public class Editor extends Activity {
   TextView brand=text("SOT / Studio",34);brand.setTypeface(Typeface.create("sans-serif-light",0));root.addView(brand);TextView sub=text("YOUR TIME, YOUR DESIGN",11);sub.setLetterSpacing(.15f);sub.setTextColor(0xff9eafbe);root.addView(sub);
   status=text("Reading usage…",13);status.setTextColor(0xffb9d9c8);root.addView(status);
   row(root,new String[]{"Usage access","Home refresh"},new Runnable[]{()->startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)),()->new AlertDialog.Builder(this).setTitle("Optional home refresh").setMessage("Enable SOT Widget under Accessibility to detect when your launcher becomes visible. Only foreground package names are inspected; no text, window content, or network access. Refreshes immediately on home and every minute while there. Without it, use tap or periodic refresh.").setPositiveButton("Open settings",(d,w)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).setNegativeButton("Cancel",null).show()});
-  if(!configuring){int[] ids=Widget.ids(this);String[] opts=new String[ids.length+1];opts[0]="Default design for new widgets";int selectedIndex=0;for(int i=0;i<ids.length;i++){opts[i+1]="Widget "+ids[i];if(ids[i]==id)selectedIndex=i+1;}choice(root,opts,selectedIndex,v->{int n=v.startsWith("Widget ")?Integer.parseInt(v.substring(7)):0;if(n!=id){id=n;design=Design.load(this,id);selected=0;show();loadStats();}});}
+  if(!configuring){
+   heading(root,"EDIT WIDGET");widgetSelector=vertical();root.addView(widgetSelector);widgetListSignature="";refreshWidgetSelector(true);
+   button(root,"Refresh widget list",()->refreshWidgetSelector(true));
+  }else{root.addView(text("Configuring widget "+id,13));}
   heading(root,"01 / PREVIEW");
   root.addView(text("Drag the selected layer to move it. Save to apply.",12));
   preview=new Preview();root.addView(preview,new LinearLayout.LayoutParams(-1,dp(300)));
@@ -49,7 +52,8 @@ public class Editor extends Activity {
   toggle(root,"Fit rotated layer bounds",design.fitContent,v->{design.fitContent=v;preview.invalidate();});
   root.addView(text("Fit mode removes unused outer canvas space using the rotated layer rectangles. Resize the widget on your home screen to match. A visible background keeps the full canvas.",12));
   button(root,"Preview fitted widget",this::showFittedPreview);
-  row(root,new String[]{"Save / apply","Pin widget"},new Runnable[]{this::save,()->{save();AppWidgetManager m=AppWidgetManager.getInstance(this);if(m.isRequestPinAppWidgetSupported())m.requestPinAppWidget(new ComponentName(this,Widget.class),null,null);else toast("Long press your home screen → Widgets → SOT Widget");}});
+  if(configuring)button(root,"Save / apply",this::save);
+  else row(root,new String[]{"Save / apply","Pin widget"},new Runnable[]{this::save,this::pinWidget});
   heading(root,"02 / PRESETS");
   root.addView(text("Choose a layout, then customize it. Preview data is illustrative.",12));
   presetGallery();
@@ -66,6 +70,30 @@ public class Editor extends Activity {
   row(layerHeader,new String[]{"Move down","Move up"},new Runnable[]{()->move(-1),()->move(1)});
   controls=vertical();root.addView(controls);rebuildLayers();
   button(root,"Save / apply design",this::save);
+ }
+ void refreshWidgetSelector(boolean force){
+  if(configuring||widgetSelector==null)return;
+  int[] placed=Widget.ids(this);String signature=Arrays.toString(placed)+":"+id;
+  if(!force&&signature.equals(widgetListSignature))return;
+  widgetListSignature=signature;widgetSelector.removeAllViews();
+  ArrayList<Integer> targets=new ArrayList<>();targets.add(0);for(int existing:placed)targets.add(existing);
+  if(id>0&&!targets.contains(id))targets.add(id);
+  String[] opts=new String[targets.size()];opts[0]="Default design for new widgets";int selectedIndex=0;
+  for(int i=1;i<targets.size();i++){int target=targets.get(i);opts[i]=(Widget.isVertical(this,target)?"Vertical Rail":"Dashboard")+" · "+target;if(target==id)selectedIndex=i;}
+  final Spinner picker=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,opts);picker.setAdapter(adapter);picker.setSelection(selectedIndex);widgetSelector.addView(picker);
+  picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int position,long rowId){
+   if(picker.getParent()!=widgetSelector)return;int target=targets.get(position);if(target==id)return;id=target;design=Design.load(Editor.this,id);selected=0;show();loadStats();
+  }});
+  TextView hint=text(placed.length==0?"No placed widget detected. Pin a widget or add one from the launcher, then refresh this list.":placed.length+" placed widget"+(placed.length==1?"":"s")+" detected. Select one to edit it.",12);hint.setTextColor(0xff9eafbe);widgetSelector.addView(hint);
+ }
+ void pinWidget(){
+  AppWidgetManager manager=AppWidgetManager.getInstance(this);
+  if(!manager.isRequestPinAppWidgetSupported()){toast("Long press home screen → Widgets → SOT Widget or SOT Vertical Rail");return;}
+  boolean rail="Vertical Rail".equals(design.presetName);
+  design.save(this,0);
+  Intent callback=new Intent(this,Widget.class).setAction(Widget.PINNED);
+  PendingIntent result=PendingIntent.getBroadcast(this,rail?201:200,callback,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE);
+  if(!manager.requestPinAppWidget(Widget.provider(this,rail),null,result))toast("Launcher rejected the pin request. Add the widget manually.");
  }
  void showFittedPreview(){
   LinearLayout box=vertical();box.setPadding(dp(16),dp(12),dp(16),dp(12));
@@ -108,7 +136,11 @@ public class Editor extends Activity {
   choice(controls,fonts,Arrays.asList(fonts).indexOf(l.font),v->{l.font=v;preview.invalidate();});
   button(controls,"Import TTF / OTF font",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,101);});
  }
- void save(){design.save(this,id);Widget.refresh(this);toast("Design saved");if(configuring){Intent result=new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id);setResult(RESULT_OK,result);finish();}}
+ void save(){
+  if(id>0){Widget.remember(this,id,Widget.isVertical(this,id));design.save(this,id);Widget.refreshOne(this,id);toast("Widget updated");}
+  else{design.save(this,0);Widget.refresh(this);toast("Default design saved");}
+  if(configuring){Intent result=new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id);setResult(RESULT_OK,result);finish();}
+ }
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
  void exportJson(){String json=design.json().toString();EditText e=new EditText(this);e.setText(json);e.setSelectAllOnFocus(true);new AlertDialog.Builder(this).setTitle("Export design JSON").setView(e).setPositiveButton("Copy",(d,w)->{android.content.ClipboardManager cm=getSystemService(android.content.ClipboardManager.class);cm.setPrimaryClip(ClipData.newPlainText("SOT design",json));toast("Copied");}).setNegativeButton("Close",null).show();}
  void importJson(){EditText e=new EditText(this);e.setHint("Paste exported JSON");new AlertDialog.Builder(this).setTitle("Import design").setView(e).setPositiveButton("Import",(d,w)->{try{design=Design.parse(e.getText().toString());selected=0;show();loadStats();}catch(Exception x){toast("Invalid design JSON");}}).setNegativeButton("Cancel",null).show();}
