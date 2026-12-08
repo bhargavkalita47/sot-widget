@@ -12,85 +12,82 @@ import java.util.concurrent.*;
 
 public class HomeMonitor extends AccessibilityService {
  static volatile boolean connected=false;
- static final long CHECK_MS=5000, REFRESH_MS=60000;
- final Handler handler=new Handler(Looper.getMainLooper());
- final ExecutorService checker=Executors.newSingleThreadExecutor();
- final Set<String> launchers=new HashSet<>();
- boolean home,registered,pending,awake,needsSeed=true;
- long lastSignal=0,lastUsageEvent=0,lastRefresh=0; int generation=0;
- String foreground="";
- final Runnable tick=new Runnable(){public void run(){
-  if(!awake||!active()){sleep();return;}
-  checkForeground();
-  if(home&&SystemClock.elapsedRealtime()-lastRefresh>=REFRESH_MS)refreshNow();
-  handler.postDelayed(this,CHECK_MS);
- }};
- final BroadcastReceiver screen=new BroadcastReceiver(){public void onReceive(Context c,Intent i){
-  if(Intent.ACTION_SCREEN_OFF.equals(i.getAction()))sleep();
-  else if(Intent.ACTION_USER_PRESENT.equals(i.getAction()))wake(true);
-  else if(Intent.ACTION_SCREEN_ON.equals(i.getAction()))handler.postDelayed(()->{if(active())wake(true);},300);
+ private final Handler handler=new Handler(Looper.getMainLooper());
+ private final ExecutorService checker=Executors.newSingleThreadExecutor();
+ private final Set<String> launchers=new HashSet<>();
+ private boolean registered=false,home=false,closed=false;
+ private long lastRequest=0;
+ private int generation=0;
+ private final Runnable render=()->{
+  if(!closed&&home&&active()){
+   long now=SystemClock.elapsedRealtime();
+   if(lastRequest==0||now-lastRequest>=1000){
+    lastRequest=now;Widget.refresh(this,"Home entry");
+   }
+  }
+ };
+ private final Runnable probe=()->checkLastForeground();
+ private final BroadcastReceiver screen=new BroadcastReceiver(){public void onReceive(Context c,Intent i){
+  if(Intent.ACTION_SCREEN_OFF.equals(i.getAction()))leave();
+  else if(Intent.ACTION_USER_PRESENT.equals(i.getAction())){
+   leave();scheduleProbe(500);
+  }else if(Intent.ACTION_SCREEN_ON.equals(i.getAction()))scheduleProbe(450);
  }};
  boolean active(){
-  PowerManager power=getSystemService(PowerManager.class);KeyguardManager lock=getSystemService(KeyguardManager.class);
-  return power!=null&&power.isInteractive()&&lock!=null&&!lock.isKeyguardLocked();
+  PowerManager p=getSystemService(PowerManager.class);KeyguardManager k=getSystemService(KeyguardManager.class);
+  return p!=null&&p.isInteractive()&&k!=null&&!k.isKeyguardLocked();
  }
  void resolveHomes(){
-  launchers.clear();String preferred=Usage.home(this);if(preferred!=null&&!preferred.isEmpty())launchers.add(preferred);
-  Intent intent=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-  for(ResolveInfo info:getPackageManager().queryIntentActivities(intent,0))if(info.activityInfo!=null)launchers.add(info.activityInfo.packageName);
+  launchers.clear();String preferred=Usage.home(this);
+  if(preferred!=null&&!preferred.isEmpty())launchers.add(preferred);
+  Intent homeIntent=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+  for(ResolveInfo i:getPackageManager().queryIntentActivities(homeIntent,0))if(i.activityInfo!=null)launchers.add(i.activityInfo.packageName);
  }
  @Override protected void onServiceConnected(){
-  connected=true;resolveHomes();
-  if(!registered){IntentFilter f=new IntentFilter();f.addAction(Intent.ACTION_SCREEN_OFF);f.addAction(Intent.ACTION_SCREEN_ON);f.addAction(Intent.ACTION_USER_PRESENT);
-   if(Build.VERSION.SDK_INT>=33)registerReceiver(screen,f,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(screen,f);registered=true;}
-  if(active())wake(true);
+  connected=true;closed=false;resolveHomes();
+  if(!registered){
+   IntentFilter f=new IntentFilter();f.addAction(Intent.ACTION_SCREEN_OFF);f.addAction(Intent.ACTION_SCREEN_ON);f.addAction(Intent.ACTION_USER_PRESENT);
+   if(Build.VERSION.SDK_INT>=33)registerReceiver(screen,f,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(screen,f);registered=true;
+  }
+  // One initial check, not a recurring timer.
+  scheduleProbe(300);
  }
- void wake(boolean force){
-  if(!active())return;
-  if(!awake){awake=true;needsSeed=true;generation++;}
-  if(force&&home)refreshNow();
-  handler.removeCallbacks(tick);handler.post(tick);
- }
- boolean transientPackage(String pkg){return pkg==null||pkg.isEmpty()||pkg.equals("com.android.systemui")||pkg.equals("android");}
- @Override public void onAccessibilityEvent(AccessibilityEvent event){
-  if(event==null||event.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED||event.getPackageName()==null||!active())return;
-  String pkg=event.getPackageName().toString();if(transientPackage(pkg))return;
+ boolean transientPackage(String pkg){return pkg==null||pkg.isEmpty()||pkg.equals("android")||pkg.equals("com.android.systemui");}
+ @Override public void onAccessibilityEvent(AccessibilityEvent e){
+  if(closed||e==null||e.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED||!active())return;
+  CharSequence name=e.getPackageName();String pkg=name==null?"":name.toString();
   if(launchers.isEmpty())resolveHomes();
-  if(!awake)wake(false);
-  lastSignal=System.currentTimeMillis();setForeground(pkg);
+  if(transientPackage(pkg)){scheduleProbe(450);return;}
+  handler.removeCallbacks(probe);generation++;
+  if(launchers.contains(pkg))enter();
+  else leave();
  }
- void setForeground(String pkg){
-  if(transientPackage(pkg))return;
-  foreground=pkg;boolean next=launchers.contains(pkg);
-  if(next&&!home){home=true;refreshNow();}
-  else if(!next)home=false;
+ void enter(){
+  if(home)return;
+  home=true;
+  // Allow the latest activity and screen-on records to settle before fetching.
+  handler.removeCallbacks(render);handler.postDelayed(render,350);
  }
- void refreshNow(){if(!active())return;lastRefresh=SystemClock.elapsedRealtime();Widget.refresh(this,"Home detected");}
- void checkForeground(){
-  if(pending||!Usage.allowed(this))return;
-  final int token=generation;final boolean seed=needsSeed;
-  needsSeed=false;pending=true;
-  final long now=System.currentTimeMillis();
-  final long start=now-(seed?86400000L:20000L);
+ void leave(){home=false;generation++;handler.removeCallbacks(render);handler.removeCallbacks(probe);}
+ void scheduleProbe(long delay){handler.removeCallbacks(probe);handler.postDelayed(probe,delay);}
+ void checkLastForeground(){
+  if(closed||!active()||!Usage.allowed(this))return;
+  final int token=++generation;final long now=System.currentTimeMillis();
   checker.execute(()->{
-   String pkg=null;long newest=0;
-   try{UsageStatsManager m=getSystemService(UsageStatsManager.class);UsageEvents events=m.queryEvents(start,now);
-    UsageEvents.Event event=new UsageEvents.Event();
-    while(events!=null&&events.hasNextEvent()){events.getNextEvent(event);if(event.getEventType()==UsageEvents.Event.ACTIVITY_RESUMED&&!transientPackage(event.getPackageName())){
-     pkg=event.getPackageName();newest=event.getTimeStamp();
-    }}
-   }catch(Exception ignored){}
-   final String result=pkg;final long stamp=newest;
-   handler.post(()->{
-    pending=false;if(token!=generation||!awake||!active())return;
-    if(result!=null&&stamp>lastUsageEvent){
-     lastUsageEvent=stamp;
-     if(stamp>=lastSignal-1000L)setForeground(result);
-    }else if(seed&&!foreground.isEmpty()&&lastSignal==0)setForeground(foreground);
-   });
+   String latest=null;
+   try{
+    UsageStatsManager m=getSystemService(UsageStatsManager.class);
+    UsageEvents events=m.queryEvents(now-86400000L,now);UsageEvents.Event event=new UsageEvents.Event();
+    while(events!=null&&events.hasNextEvent()){
+     events.getNextEvent(event);
+     if(event.getEventType()==UsageEvents.Event.ACTIVITY_RESUMED&&!transientPackage(event.getPackageName()))latest=event.getPackageName();
+    }
+   }catch(RuntimeException ignored){}
+   final String pkg=latest;
+   handler.post(()->{if(closed||token!=generation||!active()||pkg==null)return;if(launchers.contains(pkg))enter();else leave();});
   });
  }
- void sleep(){awake=false;home=false;generation++;needsSeed=true;lastSignal=0;lastUsageEvent=0;handler.removeCallbacks(tick);}
- @Override public void onInterrupt(){sleep();}
- @Override public void onDestroy(){connected=false;sleep();handler.removeCallbacksAndMessages(null);if(registered){unregisterReceiver(screen);registered=false;}checker.shutdownNow();super.onDestroy();}
+ @Override public void onInterrupt(){leave();}
+ @Override public boolean onUnbind(Intent intent){connected=false;leave();return super.onUnbind(intent);}
+ @Override public void onDestroy(){connected=false;closed=true;leave();handler.removeCallbacksAndMessages(null);if(registered){unregisterReceiver(screen);registered=false;}checker.shutdownNow();super.onDestroy();}
 }

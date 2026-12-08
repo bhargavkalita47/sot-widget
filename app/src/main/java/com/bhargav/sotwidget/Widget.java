@@ -40,7 +40,7 @@ public class Widget extends AppWidgetProvider {
   // Some launcher callbacks arrive before the provider ID query is refreshed.
   Set<String> known=c.getSharedPreferences("widget_registry",0).getStringSet("ids",Collections.emptySet());
   for(String value:known){try{int id=Integer.parseInt(value);AppWidgetProviderInfo info=mgr.getAppWidgetInfo(id);
-    if(info==null||provider(c,false).equals(info.provider)||provider(c,true).equals(info.provider))active.add(id);
+    if(info!=null&&(provider(c,false).equals(info.provider)||provider(c,true).equals(info.provider)))active.add(id);else if(info==null&&mgr.getAppWidgetOptions(id).containsKey(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH))active.add(id);
    }catch(RuntimeException ignored){}}
   int[] result=new int[active.size()];int n=0;for(int id:active)result[n++]=id;return result;
  }
@@ -70,6 +70,7 @@ public class Widget extends AppWidgetProvider {
    }
    mgr.updateAppWidget(id,views);
    c.getSharedPreferences("refresh_status",0).edit().putLong("last_success",System.currentTimeMillis()).putString("success_source",source).remove("last_error").apply();
+   if("Home entry".equals(source))c.getSharedPreferences("refresh_status",0).edit().putLong("last_home_success",System.currentTimeMillis()).apply();
   }catch(Exception failure){android.util.Log.w("SOTWidget","Render failed for widget "+id,failure);c.getSharedPreferences("refresh_status",0).edit().putString("last_error",failure.getClass().getSimpleName()+": "+String.valueOf(failure.getMessage())).apply();}finally{for(Bitmap b:bitmaps)b.recycle();}}
  }
  static RemoteViews makeView(Context c,int id,Design d,Usage.Snapshot s,float wd,float hd,int limit,List<Bitmap> bitmaps){

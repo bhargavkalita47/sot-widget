@@ -17,10 +17,7 @@ public class Editor extends Activity {
  LinearLayout root,controls,widgetSelector; String widgetListSignature=""; Preview preview; Spinner layers; TextView status,refreshStatus; final android.os.Handler handler=new android.os.Handler(Looper.getMainLooper());
  final Runnable pulse=new Runnable(){public void run(){refreshWidgetSelector(false);loadStats();handler.postDelayed(this,60000);}};
  @Override public void onCreate(Bundle state){super.onCreate(state);int requested=getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID);configuring=requested!=AppWidgetManager.INVALID_APPWIDGET_ID;id=configuring?requested:0;if(configuring)setResult(RESULT_CANCELED);else{int[] placed=Widget.ids(this);if(placed.length==1)id=placed[0];}design=Design.load(this,id);snapshot.now=System.currentTimeMillis();snapshot.start=snapshot.now-1;snapshot.end=snapshot.now+86400000;show();}
- @Override public void onResume(){super.onResume();refreshWidgetSelector(true);
-  if(RefreshService.enabled(this)&&!RefreshService.running)try{RefreshService.start(this);}catch(RuntimeException ex){toast("Automatic refresh could not start");}
-  updateRefreshStatus();handler.removeCallbacks(pulse);handler.post(pulse);
- }
+ @Override public void onResume(){super.onResume();refreshWidgetSelector(true);updateRefreshStatus();handler.removeCallbacks(pulse);handler.post(pulse);}
  @Override public void onPause(){handler.removeCallbacks(pulse);super.onPause();}
  void loadStats(){Widget.worker.execute(()->{Usage.Snapshot s=Usage.read(this);runOnUiThread(()->{if(isFinishing()||isDestroyed())return;snapshot=s;if(preview!=null)preview.invalidate();if(status!=null)status.setText(s.permitted?(s.hasScreenEvents?"Live device data · "+s.duration(s.screen)+" today":"Usage access granted · waiting for screen events"):"Usage access required");updateRefreshStatus();});});}
  int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
@@ -40,22 +37,12 @@ public class Editor extends Activity {
  String hex(int c){return String.format(Locale.US,"#%08X",c);}
  void updateRefreshStatus(){
   if(refreshStatus==null)return;
-  android.content.SharedPreferences p=getSharedPreferences("refresh_status",0);
-  long last=p.getLong("last_success",0),attempt=p.getLong("last_attempt",0);
-  java.text.DateFormat fmt=new java.text.SimpleDateFormat("HH:mm:ss",Locale.getDefault());
-  String when=last==0?"No successful widget update recorded":("Last update "+fmt.format(new Date(last))+" · "+p.getString("success_source","Previous build"));
-  String tried=attempt==0?"":("\nLast attempt "+fmt.format(new Date(attempt))+" · "+p.getString("attempt_source","")+" · "+p.getInt("widget_count",0)+" widgets");
-  String error=p.getString("last_error","");
-  refreshStatus.setText((RefreshService.running?"Automatic minute refresh active":RefreshService.enabled(this)?"Automatic service not running":"Automatic minute refresh off")+"\n"+(HomeMonitor.connected?"Home detection connected":"Home detection not connected")+"\n"+when+tried+(error.isEmpty()?"":"\n"+error));
- }
- void enableAutomaticRefresh(){
-  new AlertDialog.Builder(this).setTitle("Reliable automatic refresh").setMessage("Keeps a visible Android foreground service running. Updates widgets every minute while the phone is unlocked, even if ColorOS misses home-screen events. Stops its timer when the screen is off. Home detection, if enabled, still refreshes immediately. No network access or window contents.")
-   .setPositiveButton("Enable",(a,b)->{
-    if(!Usage.allowed(this)){toast("Grant Usage Access first");startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));return;}
-    RefreshService.setEnabled(this,true);
-    try{RefreshService.start(this);if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},5401);handler.postDelayed(this::updateRefreshStatus,800);}
-    catch(RuntimeException ex){RefreshService.setEnabled(this,false);toast("Could not start automatic refresh: "+ex.getClass().getSimpleName());}
-   }).setNegativeButton("Cancel",null).show();
+  long last=getSharedPreferences("refresh_status",0).getLong("last_success",0);
+  String when=last==0?"No widget update recorded":("Last widget update "+android.text.format.DateFormat.getTimeFormat(this).format(new Date(last)));
+  android.content.SharedPreferences stats=getSharedPreferences("refresh_status",0);
+  long auto=stats.getLong("last_home_success",0);
+  String autoWhen=auto==0?"No home-entry update recorded":("Last home-entry update "+android.text.format.DateFormat.getTimeFormat(this).format(new Date(auto)));
+  refreshStatus.setText((HomeMonitor.connected?"Home refresh connected · event only":"Home refresh not connected · enable Accessibility")+"\n"+autoWhen+"\n"+when+" · "+stats.getString("success_source","Previous build"));
  }
  void show(){
   ScrollView scroll=new ScrollView(this);root=vertical();root.setBackgroundColor(0xff10151b);root.setPadding(dp(20),dp(18),dp(20),dp(32));scroll.setBackgroundColor(0xff10151b);scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
@@ -63,9 +50,7 @@ public class Editor extends Activity {
   TextView brand=text("SOT / Studio",34);brand.setTypeface(Typeface.create("sans-serif-light",0));root.addView(brand);TextView sub=text("YOUR TIME, YOUR DESIGN",11);sub.setLetterSpacing(.15f);sub.setTextColor(0xff9eafbe);root.addView(sub);
   status=text("Reading usage…",13);status.setTextColor(0xffb9d9c8);root.addView(status);
   refreshStatus=text("",12);refreshStatus.setTextColor(0xff9eafbe);root.addView(refreshStatus);updateRefreshStatus();
-  row(root,new String[]{"Enable automatic","Stop automatic"},new Runnable[]{this::enableAutomaticRefresh,()->{RefreshService.stop(this);handler.postDelayed(this::updateRefreshStatus,500);}});
-  root.addView(text("Automatic mode does not depend on home detection. Keep Home refresh enabled for immediate updates when returning home.",12));
-  row(root,new String[]{"Usage access","Home refresh"},new Runnable[]{()->startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)),()->new AlertDialog.Builder(this).setTitle("Optional home refresh").setMessage("Enable SOT Widget under Accessibility to detect when your launcher becomes visible. Only foreground package names are inspected; no text, window content, or network access. Refreshes immediately on home and every minute while there. Without it, use tap or periodic refresh.").setPositiveButton("Open settings",(d,w)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).setNegativeButton("Cancel",null).show()});
+  row(root,new String[]{"Usage access","Home refresh"},new Runnable[]{()->startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)),()->new AlertDialog.Builder(this).setTitle("Optional home refresh").setMessage("Enable SOT Widget under Accessibility to detect when your launcher becomes visible. Only foreground package names are inspected; no text, window content, or network access. Refreshes once when home becomes visible. No foreground service, notification, or periodic monitoring timer. Without it, use tap to refresh.").setPositiveButton("Open settings",(d,w)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).setNegativeButton("Cancel",null).show()});
   if(!configuring){
    heading(root,"EDIT WIDGET");widgetSelector=vertical();root.addView(widgetSelector);widgetListSignature="";refreshWidgetSelector(true);
    button(root,"Refresh widget list",()->refreshWidgetSelector(true));
