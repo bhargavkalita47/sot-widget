@@ -14,12 +14,12 @@ import java.util.*;
 
 public class Editor extends Activity {
  int id=0,selected=0; boolean configuring=false,building=false; Design design; Usage.Snapshot snapshot=new Usage.Snapshot();
- LinearLayout root,controls,widgetSelector; String widgetListSignature=""; Preview preview; Spinner layers; TextView status; final android.os.Handler handler=new android.os.Handler(Looper.getMainLooper());
+ LinearLayout root,controls,widgetSelector; String widgetListSignature=""; Preview preview; Spinner layers; TextView status,refreshStatus; final android.os.Handler handler=new android.os.Handler(Looper.getMainLooper());
  final Runnable pulse=new Runnable(){public void run(){refreshWidgetSelector(false);loadStats();handler.postDelayed(this,60000);}};
  @Override public void onCreate(Bundle state){super.onCreate(state);int requested=getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID);configuring=requested!=AppWidgetManager.INVALID_APPWIDGET_ID;id=configuring?requested:0;if(configuring)setResult(RESULT_CANCELED);else{int[] placed=Widget.ids(this);if(placed.length==1)id=placed[0];}design=Design.load(this,id);snapshot.now=System.currentTimeMillis();snapshot.start=snapshot.now-1;snapshot.end=snapshot.now+86400000;show();}
- @Override public void onResume(){super.onResume();refreshWidgetSelector(true);handler.removeCallbacks(pulse);handler.post(pulse);}
+ @Override public void onResume(){super.onResume();refreshWidgetSelector(true);Widget.refresh(this);handler.removeCallbacks(pulse);handler.post(pulse);}
  @Override public void onPause(){handler.removeCallbacks(pulse);super.onPause();}
- void loadStats(){Widget.worker.execute(()->{Usage.Snapshot s=Usage.read(this);runOnUiThread(()->{if(isFinishing()||isDestroyed())return;snapshot=s;if(preview!=null)preview.invalidate();if(status!=null)status.setText(s.permitted?(s.hasScreenEvents?"Live device data · "+s.duration(s.screen)+" today":"Usage access granted · waiting for screen events"):"Usage access required");});});}
+ void loadStats(){Widget.worker.execute(()->{Usage.Snapshot s=Usage.read(this);runOnUiThread(()->{if(isFinishing()||isDestroyed())return;snapshot=s;if(preview!=null)preview.invalidate();if(status!=null)status.setText(s.permitted?(s.hasScreenEvents?"Live device data · "+s.duration(s.screen)+" today":"Usage access granted · waiting for screen events"):"Usage access required");updateRefreshStatus();});});}
  int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
  LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
  TextView text(String s,int size){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(0xffeeeeee);v.setPadding(0,dp(5),0,dp(5));return v;}
@@ -35,11 +35,18 @@ public class Editor extends Activity {
  void choice(LinearLayout parent,String[] values,int index,TextChange c){Spinner s=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,values);s.setAdapter(a);s.setSelection(Math.max(0,Math.min(index,values.length-1)));parent.addView(s);s.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){c.set(values[pos]);}});}
  void toggle(LinearLayout parent,String title,boolean value,java.util.function.Consumer<Boolean> c){Switch s=new Switch(this);s.setText(title);s.setChecked(value);parent.addView(s);s.setOnCheckedChangeListener((b,v)->{c.accept(v);preview.invalidate();});}
  String hex(int c){return String.format(Locale.US,"#%08X",c);}
+ void updateRefreshStatus(){
+  if(refreshStatus==null)return;
+  long last=getSharedPreferences("refresh_status",0).getLong("last_success",0);
+  String when=last==0?"No widget update recorded":("Last widget update "+android.text.format.DateFormat.getTimeFormat(this).format(new Date(last)));
+  refreshStatus.setText((HomeMonitor.connected?"Home refresh connected":"Home refresh not connected · enable Accessibility")+"\n"+when);
+ }
  void show(){
   ScrollView scroll=new ScrollView(this);root=vertical();root.setBackgroundColor(0xff10151b);root.setPadding(dp(20),dp(18),dp(20),dp(32));scroll.setBackgroundColor(0xff10151b);scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
   scroll.setOnApplyWindowInsetsListener((v,insets)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);}else{v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());}return insets;});scroll.requestApplyInsets();
   TextView brand=text("SOT / Studio",34);brand.setTypeface(Typeface.create("sans-serif-light",0));root.addView(brand);TextView sub=text("YOUR TIME, YOUR DESIGN",11);sub.setLetterSpacing(.15f);sub.setTextColor(0xff9eafbe);root.addView(sub);
   status=text("Reading usage…",13);status.setTextColor(0xffb9d9c8);root.addView(status);
+  refreshStatus=text("",12);refreshStatus.setTextColor(0xff9eafbe);root.addView(refreshStatus);updateRefreshStatus();
   row(root,new String[]{"Usage access","Home refresh"},new Runnable[]{()->startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)),()->new AlertDialog.Builder(this).setTitle("Optional home refresh").setMessage("Enable SOT Widget under Accessibility to detect when your launcher becomes visible. Only foreground package names are inspected; no text, window content, or network access. Refreshes immediately on home and every minute while there. Without it, use tap or periodic refresh.").setPositiveButton("Open settings",(d,w)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).setNegativeButton("Cancel",null).show()});
   if(!configuring){
    heading(root,"EDIT WIDGET");widgetSelector=vertical();root.addView(widgetSelector);widgetListSignature="";refreshWidgetSelector(true);

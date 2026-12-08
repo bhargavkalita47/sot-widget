@@ -21,13 +21,7 @@ final class Design {
   Design d=new Design();d.presetName=name;
   switch(name){
    case "Vertical Rail": {
-    // The user reference reads bottom-to-top: 00 at bottom, 24 at top.
-    // All three remain normal editable layers; fit uses their rotated bounds.
-    d.aspect=100;d.opacity=0;d.fitContent=true;
-    Layer time=d.add("Screen time",10.5f,56.5f,56,17,15);time.rotation=-90;time.label=false;time.align="Left";
-    Layer unlock=d.add("Unlocks",27,10,17,11,8.5f);unlock.rotation=-90;unlock.label=false;unlock.align="Right";
-    Layer timeline=d.add("24h timeline",7,45,86,10,5.5f);timeline.rotation=-90;timeline.label=false;timeline.timestamps=true;
-    break;
+    try{return parse("{\"layers\":[{\"type\":\"Screen time\",\"text\":\"\",\"font\":\"sans-serif-light\",\"x\":36.2841682434082,\"y\":65.771484375,\"w\":28,\"h\":17,\"size\":15,\"rotation\":-90,\"color\":-854537,\"opacity\":100,\"visible\":true,\"label\":false,\"timestamps\":true,\"align\":\"Left\"},{\"type\":\"Unlocks\",\"text\":\"\",\"font\":\"sans-serif-light\",\"x\":39.045562744140625,\"y\":18.83240509033203,\"w\":8,\"h\":6,\"size\":8.5,\"rotation\":-90,\"color\":-854537,\"opacity\":50,\"visible\":true,\"label\":false,\"timestamps\":true,\"align\":\"Right\"},{\"type\":\"24h timeline\",\"text\":\"\",\"font\":\"sans-serif\",\"x\":0,\"y\":46.93666076660156,\"w\":86,\"h\":10,\"size\":5.5,\"rotation\":-90,\"color\":-854537,\"opacity\":100,\"visible\":true,\"label\":false,\"timestamps\":false,\"align\":\"Left\"}],\"background\":-15721691,\"opacity\":0,\"appCount\":3,\"aspect\":78,\"corner\":6,\"presetName\":\"Vertical Rail\",\"fitContent\":true}");}catch(JSONException impossible){throw new IllegalStateException(impossible);}
    }
    case "Minimal Stats":
     d.aspect=160;d.add("Screen time",5,6,56,56,24);d.add("Unlocks",67,6,28,56,24);d.add("Daily percentage",5,70,90,25,6);break;

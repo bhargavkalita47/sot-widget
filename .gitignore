@@ -3,3 +3,8 @@
 local.properties
 **/build/
 .idea/
+
+*.jks
+*.keystore
+*.p12
+*SOT-signing-secret*

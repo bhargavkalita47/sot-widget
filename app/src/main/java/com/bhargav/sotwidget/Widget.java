@@ -65,6 +65,7 @@ public class Widget extends AppWidgetProvider {
     views=makeView(c,id,design,s,wd,hd,720,bitmaps);
    }
    mgr.updateAppWidget(id,views);
+   c.getSharedPreferences("refresh_status",0).edit().putLong("last_success",System.currentTimeMillis()).apply();
   }catch(Exception failure){android.util.Log.w("SOTWidget","Render failed for widget "+id,failure);}finally{for(Bitmap b:bitmaps)b.recycle();}}
  }
  static RemoteViews makeView(Context c,int id,Design d,Usage.Snapshot s,float wd,float hd,int limit,List<Bitmap> bitmaps){

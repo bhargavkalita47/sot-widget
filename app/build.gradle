@@ -6,8 +6,20 @@ android {
   applicationId 'com.bhargav.sotwidget'
   minSdk 29
   targetSdk 35
-  versionCode 5
-  versionName '0.2.3'
+  versionCode 6
+  versionName '0.2.4'
  }
+ signingConfigs {
+  release {
+   if (System.getenv("SOT_KEYSTORE") != null) {
+    storeFile file(System.getenv("SOT_KEYSTORE"))
+    storePassword System.getenv("SOT_KEY_PASSWORD")
+    keyAlias "sot-widget"
+    keyPassword System.getenv("SOT_KEY_PASSWORD")
+    storeType "PKCS12"
+   }
+  }
+ }
+ buildTypes { release { signingConfig signingConfigs.release; minifyEnabled false } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

@@ -20,3 +20,6 @@ Open in Android Studio or install JDK 17, Android SDK 35 and Gradle 8.9, then ru
 ## Device testing
 
 Grant usage access, place widget, use another app for two minutes, return home, verify the new interval and app ranking. Stay on home for one minute, lock/unlock, compare to Digital Wellbeing, resize and add a second widget. ColorOS may suspend optional home detection; test background management and restricted settings. Without accessibility, tap refresh or use the scheduled fallback.
+
+## Stable APK updates (v0.2.4 onward)
+Set repository Actions secret `SOT_SIGNING_BUNDLE` to the private signing bundle supplied to the owner. The workflow validates the pinned certificate and builds a signed release APK. Never commit the bundle or key. Keep a secure offline backup. Earlier debug builds used ephemeral keys and may require a one-time uninstall; export widget designs first. Later releases with the same certificate and increasing version codes install in place. Enable Usage Access and optional Home Refresh accessibility service after the migration. Home detection uses accessibility events plus a short foreground-event fallback while the phone is unlocked.

@@ -33,10 +33,39 @@ jobs:
           fi
           test -f "$SDK_ROOT/platforms/android-35/android.jar"
           test -x "$SDK_ROOT/build-tools/35.0.0/aapt2"
-      - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug --stacktrace
+      - name: Load permanent signing key
+        shell: bash
+        env:
+          SOT_SIGNING_BUNDLE: ${{ secrets.SOT_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SOT_SIGNING_BUNDLE" ]; then
+            echo "::error::Configure the SOT_SIGNING_BUNDLE repository secret before building an installable release."
+            exit 1
+          fi
+          BUNDLE="$(printf '%s' "$SOT_SIGNING_BUNDLE" | tr -d '\r\n')"
+          PASSWORD="${BUNDLE%%:*}"
+          ENCODED="${BUNDLE#*:}"
+          echo "::add-mask::$PASSWORD"
+          umask 077
+          KEYSTORE="$RUNNER_TEMP/sot-widget.p12"
+          printf '%s' "$ENCODED" | base64 --decode > "$KEYSTORE"
+          EXPECTED="4f04e2496e758bbf8749b9cf73a2fd141d0982c5938f8fb7e0c12aaff92e286a"
+          ACTUAL="$(keytool -exportcert -keystore "$KEYSTORE" -storetype PKCS12 -alias sot-widget -storepass "$PASSWORD" | sha256sum | cut -d' ' -f1)"
+          test "$ACTUAL" = "$EXPECTED" || { echo "::error::Signing certificate mismatch; do not rotate this key."; exit 1; }
+          echo "SOT_KEYSTORE=$KEYSTORE" >> "$GITHUB_ENV"
+          echo "SOT_KEY_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+      - name: Build signed APK
+        run: gradle --no-daemon :app:assembleRelease --stacktrace
+      - name: Verify signing certificate
+        shell: bash
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sot-widget.p12"
       - uses: actions/upload-artifact@v4
         with:
           name: sot-widget-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
