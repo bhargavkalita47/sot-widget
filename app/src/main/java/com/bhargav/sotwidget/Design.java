@@ -8,18 +8,27 @@ import java.util.*;
 final class Design {
  static final String[] TYPES={"Screen time","Unlocks","24h timeline","Daily percentage","Top apps","Hourly bars","Longest session","Average session","First unlock","Last updated","Text","Line","Rectangle","Circle"};
  static class Layer {
-  String type="Screen time", text="", font="sans-serif-light"; float x=5,y=5,w=90,h=20,size=8,rotation=0; int color=0xffeeeeee,opacity=100; boolean visible=true,label=true; String align="Left";
-  JSONObject json(){JSONObject o=new JSONObject();try{o.put("type",type).put("text",text).put("font",font).put("x",x).put("y",y).put("w",w).put("h",h).put("size",size).put("rotation",rotation).put("color",color).put("opacity",opacity).put("visible",visible).put("label",label).put("align",align);}catch(Exception ignored){}return o;}
-  static Layer parse(JSONObject o){Layer l=new Layer();l.type=o.optString("type",l.type);l.text=o.optString("text");l.font=o.optString("font",l.font);l.x=clamp(o.optDouble("x",5),0,100);l.y=clamp(o.optDouble("y",5),0,100);l.w=clamp(o.optDouble("w",90),1,100);l.h=clamp(o.optDouble("h",20),1,100);l.size=clamp(o.optDouble("size",8),1,40);l.rotation=clamp(o.optDouble("rotation",0),-180,180);l.color=o.optInt("color",l.color);l.opacity=(int)clamp(o.optInt("opacity",100),0,100);l.visible=o.optBoolean("visible",true);l.label=o.optBoolean("label",true);l.align=o.optString("align","Left");return l;}
+  String type="Screen time", text="", font="sans-serif-light"; float x=5,y=5,w=90,h=20,size=8,rotation=0; int color=0xffeeeeee,opacity=100; boolean visible=true,label=true,timestamps=true; String align="Left";
+  JSONObject json(){JSONObject o=new JSONObject();try{o.put("type",type).put("text",text).put("font",font).put("x",x).put("y",y).put("w",w).put("h",h).put("size",size).put("rotation",rotation).put("color",color).put("opacity",opacity).put("visible",visible).put("label",label).put("timestamps",timestamps).put("align",align);}catch(Exception ignored){}return o;}
+  static Layer parse(JSONObject o){Layer l=new Layer();l.type=o.optString("type",l.type);l.text=o.optString("text");l.font=o.optString("font",l.font);l.x=clamp(o.optDouble("x",5),0,100);l.y=clamp(o.optDouble("y",5),0,100);l.w=clamp(o.optDouble("w",90),1,100);l.h=clamp(o.optDouble("h",20),1,100);l.size=clamp(o.optDouble("size",8),1,40);l.rotation=clamp(o.optDouble("rotation",0),-180,180);l.color=o.optInt("color",l.color);l.opacity=(int)clamp(o.optInt("opacity",100),0,100);l.visible=o.optBoolean("visible",true);l.label=o.optBoolean("label",true);l.timestamps=o.optBoolean("timestamps",true);l.align=o.optString("align","Left");return l;}
  }
  static float clamp(double x,float min,float max){return (float)Math.max(min,Math.min(max,x));}
  ArrayList<Layer> layers=new ArrayList<>();int background=0xff101b25, opacity=0;int appCount=3;int aspect=100;int corner=6; String presetName="Dashboard"; boolean fitContent=false;
- static final String[] PRESETS={"Dashboard","Minimal Stats","Compact Stack","Glass Dashboard","Focus"};
- static final String[] DESCRIPTIONS={"All your daily activity, refined.","Two large numbers and a quiet progress line.","Small footprint, large typography.","A soft rounded translucent surface.","Screen time, unlocks and your most-used app."};
+ static final String[] PRESETS={"Vertical Rail","Dashboard","Minimal Stats","Compact Stack","Glass Dashboard","Focus"};
+ static final String[] DESCRIPTIONS={"Rotated screen time and unlocks beside a slim 24h timeline.","All your daily activity, refined.","Two large numbers and a quiet progress line.","Small footprint, large typography.","A soft rounded translucent surface.","Screen time, unlocks and your most-used app."};
  static Design preset(boolean compact){return preset(compact?"Compact Stack":"Dashboard");}
  static Design preset(String name){
   Design d=new Design();d.presetName=name;
   switch(name){
+   case "Vertical Rail": {
+    // The user reference reads bottom-to-top: 00 at bottom, 24 at top.
+    // All three remain normal editable layers; fit uses their rotated bounds.
+    d.aspect=100;d.opacity=0;d.fitContent=true;
+    Layer time=d.add("Screen time",10.5f,56.5f,56,17,15);time.rotation=-90;time.label=false;time.align="Left";
+    Layer unlock=d.add("Unlocks",27,10,17,11,8.5f);unlock.rotation=-90;unlock.label=false;unlock.align="Right";
+    Layer timeline=d.add("24h timeline",7,45,86,10,5.5f);timeline.rotation=-90;timeline.label=false;timeline.timestamps=true;
+    break;
+   }
    case "Minimal Stats":
     d.aspect=160;d.add("Screen time",5,6,56,56,24);d.add("Unlocks",67,6,28,56,24);d.add("Daily percentage",5,70,90,25,6);break;
    case "Compact Stack":
@@ -89,13 +98,13 @@ final class Design {
      bar(c,p,col,x,top,w,Math.max(1,Math.min(h-(top-y),base*.009f)),frac);c.restore();continue;}
     case "24h timeline":case "Hourly bars":{
      float top=y;if(l.label){p.setColor(alpha(col,70));drawText(c,p,l.type.equals("24h timeline")?"Activity today":l.type,x,y,w,fs,l.align);top+=fs*1.5f;}
-     float bottom=y+h-fs*1.25f;float bh=Math.max(2,Math.min(bottom-top,l.type.equals("24h timeline")?base*.027f:bottom-top));
+     float bottom=y+h-(l.timestamps?fs*1.25f:0);float bh=Math.max(2,Math.min(bottom-top,l.type.equals("24h timeline")?base*.027f:bottom-top));
      if(l.type.equals("24h timeline")){
       p.setColor(alpha(col,15));c.drawRoundRect(x,top,x+w,top+bh,bh/2,bh/2,p);p.setColor(col);
       for(long[] r:s.intervals){float a=(r[0]-s.start)/(float)(s.end-s.start),z=(r[1]-s.start)/(float)(s.end-s.start);float left=x+w*a,right=x+w*z;c.drawRoundRect(left,top,Math.min(x+w,Math.max(left+1,right)),top+bh,Math.min(bh/2,1.5f),Math.min(bh/2,1.5f),p);}
       float now=(s.now-s.start)/(float)(s.end-s.start);p.setColor(alpha(col,65));c.drawLine(x+w*now,top,x+w*now,top+bh,p);
      }else{for(int i=0;i<24;i++){long a=s.start+(s.end-s.start)*i/24,z=s.start+(s.end-s.start)*(i+1)/24,total=0;for(long[] r:s.intervals)total+=Math.max(0,Math.min(z,r[1])-Math.max(a,r[0]));float xx=x+i*w/24,bw=w/24*.72f;p.setColor(alpha(col,15));c.drawRect(xx,top,xx+bw,top+bh,p);p.setColor(col);c.drawRect(xx,top+bh*(1-total/(float)(z-a)),xx+bw,top+bh,p);}}
-     p.setColor(alpha(col,60));for(int i=0;i<=4;i++){String t=String.format(Locale.US,"%02d",i*6);p.setTextSize(fs*.8f);float xx=x+w*i/4;float tw=p.measureText(t);c.drawText(t,Math.min(x+w-tw,Math.max(x,xx-tw/2)),top+bh+fs*1.1f,p);}c.restore();continue;}
+     if(l.timestamps){p.setColor(alpha(col,60));for(int i=0;i<=4;i++){String t=String.format(Locale.US,"%02d",i*6);p.setTextSize(fs*.8f);float xx=x+w*i/4;float tw=p.measureText(t);c.drawText(t,Math.min(x+w-tw,Math.max(x,xx-tw/2)),top+bh+fs*1.1f,p);}}c.restore();continue;}
     case "Top apps":{
      float top=y;if(l.label){p.setColor(alpha(col,70));drawText(c,p,appCount==1?"Most used app":"Most used apps",x,top,w,fs,l.align);top+=fs*1.6f;}List<Map.Entry<String,Long>> a=s.ranked();int n=Math.min(appCount,a.size());
      if(n==0){p.setColor(alpha(col,75));drawText(c,p,s.permitted?"No app data yet":"Grant usage access",x,top,w,fs,l.align);}
