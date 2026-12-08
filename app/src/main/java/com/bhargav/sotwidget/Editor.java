@@ -135,6 +135,10 @@ public class Editor extends Activity {
   button(controls,"Reset selected layer",()->new AlertDialog.Builder(this).setTitle("Reset layer?").setMessage("Restore this layer’s default styling and layout.").setPositiveButton("Reset",(a,b)->resetLayer()).setNegativeButton("Cancel",null).show());
   toggle(controls,"Visible",l.visible,v->l.visible=v);toggle(controls,"Show label",l.label,v->l.label=v);
   if(l.type.equals("24h timeline")||l.type.equals("Hourly bars"))toggle(controls,"Show hour markers (00 / 06 / 12 / 18 / 24)",l.timestamps,v->l.timestamps=v);
+  if(l.type.equals("24h timeline")){
+   toggle(controls,"Show current-time bar",l.nowMarker,v->l.nowMarker=v);
+   slider(controls,"Current-time bar thickness",10,65,l.markerWidth,v->l.markerWidth=v);
+  }
   if(l.type.equals("Text"))field(controls,"Text",l.text,v->l.text=v);
   slider(controls,"X",0,100,Math.round(l.x),v->l.x=v);slider(controls,"Y",0,100,Math.round(l.y),v->l.y=v);
   slider(controls,"Width",1,100,Math.round(l.w),v->l.w=v);slider(controls,"Height",1,100,Math.round(l.h),v->l.h=v);

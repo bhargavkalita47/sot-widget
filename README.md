@@ -26,3 +26,6 @@ Set repository Actions secret `SOT_SIGNING_BUNDLE` to the private signing bundle
 
 ## v0.2.6: event-only home refresh
 Reverts the foreground-service fallback in v0.2.5. No notification permission or foreground service. No recurring polling or scheduled widget updates. Enable Usage Access and Home Refresh accessibility service. Launcher transitions trigger a debounced refresh; unlock and transient system windows trigger a one-shot UsageStats foreground lookup. Tap remains a manual fallback. The editor reports the last successful home-entry update separately. Android/ColorOS can miss window transitions or stop accessibility; this is best-effort, not a launcher visibility API. Same release signing and higher versionCode enable in-place updates.
+
+## v0.2.7: current time cursor and direct APK
+The 24h timeline now has a high-contrast current-time crossbar, enabled by default for existing designs, with its own visibility toggle and thickness control. It uses the snapshot timestamp and updates on the existing home-entry/tap refresh; it does not introduce a timer. The timeline follows the device-local day boundaries. Signed APKs are published to GitHub Releases for direct downloading without an Actions artifact ZIP: https://github.com/bhargavkalita47/sot-widget/releases/latest

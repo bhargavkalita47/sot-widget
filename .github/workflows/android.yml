@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -69,3 +69,20 @@ jobs:
           name: sot-widget-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+
+      - name: Publish direct APK download
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n "s/.*versionName '\([^' ]*\)'.*/\1/p" app/build.gradle)"
+          test -n "$VERSION"
+          TAG="v$VERSION"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/sot-widget.apk"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RUNNER_TEMP/sot-widget.apk" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "$RUNNER_TEMP/sot-widget.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SOT Widget $TAG" --notes "Permanently signed Android APK. Install directly over earlier permanently signed versions." --latest
+          fi

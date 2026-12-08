@@ -8,9 +8,9 @@ import java.util.*;
 final class Design {
  static final String[] TYPES={"Screen time","Unlocks","24h timeline","Daily percentage","Top apps","Hourly bars","Longest session","Average session","First unlock","Last updated","Text","Line","Rectangle","Circle"};
  static class Layer {
-  String type="Screen time", text="", font="sans-serif-light"; float x=5,y=5,w=90,h=20,size=8,rotation=0; int color=0xffeeeeee,opacity=100; boolean visible=true,label=true,timestamps=true; String align="Left";
-  JSONObject json(){JSONObject o=new JSONObject();try{o.put("type",type).put("text",text).put("font",font).put("x",x).put("y",y).put("w",w).put("h",h).put("size",size).put("rotation",rotation).put("color",color).put("opacity",opacity).put("visible",visible).put("label",label).put("timestamps",timestamps).put("align",align);}catch(Exception ignored){}return o;}
-  static Layer parse(JSONObject o){Layer l=new Layer();l.type=o.optString("type",l.type);l.text=o.optString("text");l.font=o.optString("font",l.font);l.x=clamp(o.optDouble("x",5),0,100);l.y=clamp(o.optDouble("y",5),0,100);l.w=clamp(o.optDouble("w",90),1,100);l.h=clamp(o.optDouble("h",20),1,100);l.size=clamp(o.optDouble("size",8),1,40);l.rotation=clamp(o.optDouble("rotation",0),-180,180);l.color=o.optInt("color",l.color);l.opacity=(int)clamp(o.optInt("opacity",100),0,100);l.visible=o.optBoolean("visible",true);l.label=o.optBoolean("label",true);l.timestamps=o.optBoolean("timestamps",true);l.align=o.optString("align","Left");return l;}
+  String type="Screen time", text="", font="sans-serif-light"; float x=5,y=5,w=90,h=20,size=8,rotation=0; int color=0xffeeeeee,opacity=100; boolean visible=true,label=true,timestamps=true,nowMarker=true; int markerWidth=24; String align="Left";
+  JSONObject json(){JSONObject o=new JSONObject();try{o.put("type",type).put("text",text).put("font",font).put("x",x).put("y",y).put("w",w).put("h",h).put("size",size).put("rotation",rotation).put("color",color).put("opacity",opacity).put("visible",visible).put("label",label).put("timestamps",timestamps).put("nowMarker",nowMarker).put("markerWidth",markerWidth).put("align",align);}catch(Exception ignored){}return o;}
+  static Layer parse(JSONObject o){Layer l=new Layer();l.type=o.optString("type",l.type);l.text=o.optString("text");l.font=o.optString("font",l.font);l.x=clamp(o.optDouble("x",5),0,100);l.y=clamp(o.optDouble("y",5),0,100);l.w=clamp(o.optDouble("w",90),1,100);l.h=clamp(o.optDouble("h",20),1,100);l.size=clamp(o.optDouble("size",8),1,40);l.rotation=clamp(o.optDouble("rotation",0),-180,180);l.color=o.optInt("color",l.color);l.opacity=(int)clamp(o.optInt("opacity",100),0,100);l.visible=o.optBoolean("visible",true);l.label=o.optBoolean("label",true);l.timestamps=o.optBoolean("timestamps",true);l.nowMarker=o.optBoolean("nowMarker",true);l.markerWidth=(int)clamp(o.optInt("markerWidth",24),10,65);l.align=o.optString("align","Left");return l;}
  }
  static float clamp(double x,float min,float max){return (float)Math.max(min,Math.min(max,x));}
  ArrayList<Layer> layers=new ArrayList<>();int background=0xff101b25, opacity=0;int appCount=3;int aspect=100;int corner=6; String presetName="Dashboard"; boolean fitContent=false;
@@ -102,7 +102,21 @@ final class Design {
      if(l.type.equals("24h timeline")){
       p.setColor(alpha(col,15));c.drawRoundRect(x,top,x+w,top+bh,bh/2,bh/2,p);p.setColor(col);
       for(long[] r:s.intervals){float a=(r[0]-s.start)/(float)(s.end-s.start),z=(r[1]-s.start)/(float)(s.end-s.start);float left=x+w*a,right=x+w*z;c.drawRoundRect(left,top,Math.min(x+w,Math.max(left+1,right)),top+bh,Math.min(bh/2,1.5f),Math.min(bh/2,1.5f),p);}
-      float now=(s.now-s.start)/(float)(s.end-s.start);p.setColor(alpha(col,65));c.drawLine(x+w*now,top,x+w*now,top+bh,p);
+      // Current-time cursor: a contrasting crossbar, independent of the usage intervals.
+      // The same local geometry rotates with the timeline layer.
+      if(l.nowMarker){
+       float fraction=clamp((s.now-s.start)/(double)Math.max(1,s.end-s.start),0,1);
+       float marker=Math.max(1.5f,Math.min(w,bh*l.markerWidth/100f));
+       float at=clamp(x+w*fraction,x+marker/2,x+w-marker/2);
+       float low=Math.min(bottom,top+bh*1.55f);
+       low=Math.max(top+bh,low);
+       // Inset the outline to keep midnight and end-of-day markers visible.
+       float edge=Math.max(.5f,marker*.23f);
+       p.setColor(alpha(0xff111820,l.opacity));
+       c.drawRect(Math.max(x,at-marker/2-edge),top,Math.min(x+w,at+marker/2+edge),Math.min(y+h,low),p);
+       p.setColor(alpha(0xffffffff,l.opacity));
+       c.drawRect(at-marker/2,top,at+marker/2,Math.min(y+h,low),p);
+      }
      }else{for(int i=0;i<24;i++){long a=s.start+(s.end-s.start)*i/24,z=s.start+(s.end-s.start)*(i+1)/24,total=0;for(long[] r:s.intervals)total+=Math.max(0,Math.min(z,r[1])-Math.max(a,r[0]));float xx=x+i*w/24,bw=w/24*.72f;p.setColor(alpha(col,15));c.drawRect(xx,top,xx+bw,top+bh,p);p.setColor(col);c.drawRect(xx,top+bh*(1-total/(float)(z-a)),xx+bw,top+bh,p);}}
      if(l.timestamps){p.setColor(alpha(col,60));for(int i=0;i<=4;i++){String t=String.format(Locale.US,"%02d",i*6);p.setTextSize(fs*.8f);float xx=x+w*i/4;float tw=p.measureText(t);c.drawText(t,Math.min(x+w-tw,Math.max(x,xx-tw/2)),top+bh+fs*1.1f,p);}}c.restore();continue;}
     case "Top apps":{
