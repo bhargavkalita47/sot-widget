@@ -35,7 +35,7 @@ public class Editor extends Activity {
  String hex(int c){return String.format(Locale.US,"#%08X",c);}
  void show(){
   ScrollView scroll=new ScrollView(this);root=vertical();root.setBackgroundColor(0xff101419);root.setPadding(dp(16),dp(12),dp(16),dp(24));scroll.addView(root);setContentView(scroll);
-  scroll.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});scroll.requestApplyInsets();
+  scroll.setOnApplyWindowInsetsListener((v,insets)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);}else{v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());}return insets;});scroll.requestApplyInsets();
   root.addView(text("SOT / Studio",30));root.addView(text("Design your own home-screen dashboard.",14));
   status=text("Reading usage…",13);root.addView(status);
   row(root,new String[]{"Usage access","Home refresh"},new Runnable[]{()->startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)),()->new AlertDialog.Builder(this).setTitle("Optional home refresh").setMessage("Enable SOT Widget under Accessibility to detect when your launcher becomes visible. Only foreground package names are inspected; no text, window content, or network access. Refreshes immediately on home and every minute while there. Without it, use tap or periodic refresh.").setPositiveButton("Open settings",(d,w)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).setNegativeButton("Cancel",null).show()});
