@@ -13,7 +13,7 @@ final class Design {
   static Layer parse(JSONObject o){Layer l=new Layer();l.type=o.optString("type",l.type);l.text=o.optString("text");l.font=o.optString("font",l.font);l.x=clamp(o.optDouble("x",5),0,100);l.y=clamp(o.optDouble("y",5),0,100);l.w=clamp(o.optDouble("w",90),1,100);l.h=clamp(o.optDouble("h",20),1,100);l.size=clamp(o.optDouble("size",8),1,40);l.rotation=clamp(o.optDouble("rotation",0),-180,180);l.color=o.optInt("color",l.color);l.opacity=(int)clamp(o.optInt("opacity",100),0,100);l.visible=o.optBoolean("visible",true);l.label=o.optBoolean("label",true);l.align=o.optString("align","Left");return l;}
  }
  static float clamp(double x,float min,float max){return (float)Math.max(min,Math.min(max,x));}
- ArrayList<Layer> layers=new ArrayList<>();int background=0xff101b25, opacity=0;int appCount=3;int aspect=100;int corner=6; String presetName="Dashboard";
+ ArrayList<Layer> layers=new ArrayList<>();int background=0xff101b25, opacity=0;int appCount=3;int aspect=100;int corner=6; String presetName="Dashboard"; boolean fitContent=false;
  static final String[] PRESETS={"Dashboard","Minimal Stats","Compact Stack","Glass Dashboard","Focus"};
  static final String[] DESCRIPTIONS={"All your daily activity, refined.","Two large numbers and a quiet progress line.","Small footprint, large typography.","A soft rounded translucent surface.","Screen time, unlocks and your most-used app."};
  static Design preset(boolean compact){return preset(compact?"Compact Stack":"Dashboard");}
@@ -37,13 +37,36 @@ final class Design {
  static Usage.Snapshot sample(){Usage.Snapshot s=new Usage.Snapshot();s.permitted=true;s.hasScreenEvents=true;s.start=0;s.end=86400000;s.now=15*3600000;s.screen=3*3600000+5*60000;s.unlocks=54;s.sessions=8;s.longest=42*60000;s.firstUnlock=7*3600000;
   long[][] times={{0,7},{19,45},{85,124},{430,448},{510,529},{710,752},{850,884}};for(long[] t:times)s.intervals.add(new long[]{t[0]*60000,t[1]*60000});s.apps.put("Instagram",43*60000L);s.apps.put("Chrome",33*60000L);s.apps.put("ChatGPT",22*60000L);return s;}
  Layer add(String t,float x,float y,float w,float h,float size){Layer l=new Layer();l.type=t;l.x=x;l.y=y;l.w=w;l.h=h;l.size=size;layers.add(l);return l;}
- JSONObject json(){JSONObject o=new JSONObject();try{JSONArray a=new JSONArray();for(Layer l:layers)a.put(l.json());o.put("layers",a).put("background",background).put("opacity",opacity).put("appCount",appCount).put("aspect",aspect).put("corner",corner).put("presetName",presetName);}catch(Exception ignored){}return o;}
- static Design parse(String raw)throws JSONException{JSONObject o=new JSONObject(raw);Design d=new Design();d.background=o.optInt("background",d.background);d.opacity=(int)clamp(o.optInt("opacity",0),0,100);d.appCount=(int)clamp(o.optInt("appCount",3),1,8);d.aspect=(int)clamp(o.optInt("aspect",100),30,200);d.corner=(int)clamp(o.optInt("corner",6),0,25);d.presetName=o.optString("presetName","Custom");JSONArray a=o.getJSONArray("layers");if(a.length()>40)throw new JSONException("Maximum 40 layers");for(int i=0;i<a.length();i++)d.layers.add(Layer.parse(a.getJSONObject(i)));return d;}
+ JSONObject json(){JSONObject o=new JSONObject();try{JSONArray a=new JSONArray();for(Layer l:layers)a.put(l.json());o.put("layers",a).put("background",background).put("opacity",opacity).put("appCount",appCount).put("aspect",aspect).put("corner",corner).put("presetName",presetName).put("fitContent",fitContent);}catch(Exception ignored){}return o;}
+ static Design parse(String raw)throws JSONException{JSONObject o=new JSONObject(raw);Design d=new Design();d.background=o.optInt("background",d.background);d.opacity=(int)clamp(o.optInt("opacity",0),0,100);d.appCount=(int)clamp(o.optInt("appCount",3),1,8);d.aspect=(int)clamp(o.optInt("aspect",100),30,200);d.corner=(int)clamp(o.optInt("corner",6),0,25);d.presetName=o.optString("presetName","Custom");d.fitContent=o.optBoolean("fitContent",false);JSONArray a=o.getJSONArray("layers");if(a.length()>40)throw new JSONException("Maximum 40 layers");for(int i=0;i<a.length();i++)d.layers.add(Layer.parse(a.getJSONObject(i)));return d;}
  static Design load(Context c,int id){String raw=c.getSharedPreferences("designs",0).getString("widget_"+id,null);if(raw==null&&id!=0)raw=c.getSharedPreferences("designs",0).getString("widget_0",null);try{return parse(raw);}catch(Exception e){return preset(false);}}
  void save(Context c,int id){c.getSharedPreferences("designs",0).edit().putString("widget_"+id,json().toString()).apply();}
  static int alpha(int col,int opacity){return (col&0xffffff)|((int)(Color.alpha(col)*opacity/100f)<<24);}
  static Typeface face(Context c,String f){try{if(f.startsWith("file:"))return Typeface.createFromFile(new File(c.getFilesDir(),new File(f.substring(5)).getName()));}catch(Exception ignored){}return Typeface.create(f.startsWith("file:")?"sans-serif":f,Typeface.NORMAL);}
- Bitmap render(Context ctx,Usage.Snapshot s,int width,int height){Bitmap b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);draw(ctx,c,s,width,height);return b;}
+ // Stable geometric bounds, not the current text's ink bounds. Digits and app names
+ // can change without shifting the widget between refreshes.
+ RectF contentBounds(float w,float h){
+  if(opacity>0)return new RectF(0,0,w,h);
+  RectF all=null;
+  for(Layer l:layers){
+   if(!l.visible||l.opacity==0||Color.alpha(l.color)==0)continue;
+   RectF b=new RectF(w*l.x/100,h*l.y/100,w*(l.x+l.w)/100,h*(l.y+l.h)/100);
+   Matrix m=new Matrix();m.setRotate(l.rotation,b.centerX(),b.centerY());m.mapRect(b);
+   if(all==null)all=new RectF(b);else all.union(b);
+  }
+  if(all==null||all.width()<1||all.height()<1)return new RectF(0,0,w,h);
+  float pad=Math.min(w,h)*.025f;all.inset(-pad,-pad);return all;
+ }
+ float logicalWidth(){return 1000f*aspect/100f;}
+ float logicalHeight(){return 1000f;}
+ Bitmap render(Context ctx,Usage.Snapshot s,int width,int height){
+  Bitmap b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);
+  if(!fitContent){draw(ctx,c,s,width,height);return b;}
+  float lw=logicalWidth(),lh=logicalHeight();RectF bounds=contentBounds(lw,lh);
+  float scale=Math.min(width/bounds.width(),height/bounds.height());
+  c.translate((width-bounds.width()*scale)/2,(height-bounds.height()*scale)/2);
+  c.scale(scale,scale);c.translate(-bounds.left,-bounds.top);draw(ctx,c,s,lw,lh);return b;
+ }
  void draw(Context ctx,Canvas c,Usage.Snapshot s,float W,float H){
   float base=Math.min(W,H);Paint p=new Paint(3);p.setColor(alpha(background,opacity));float cornerRadius=base*corner/100f;c.drawRoundRect(0,0,W,H,cornerRadius,cornerRadius,p);
   for(Layer l:layers){if(!l.visible)continue;float x=W*l.x/100,y=H*l.y/100,w=W*l.w/100,h=H*l.h/100;int col=alpha(l.color,l.opacity);

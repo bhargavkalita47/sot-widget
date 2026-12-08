@@ -45,7 +45,10 @@ public class Editor extends Activity {
   heading(root,"01 / PREVIEW");
   root.addView(text("Drag the selected layer to move it. Save to apply.",12));
   preview=new Preview();root.addView(preview,new LinearLayout.LayoutParams(-1,dp(300)));
-  slider(root,"Preview aspect (width / height × 100)",30,200,design.aspect,v->{design.aspect=v;});
+  slider(root,"Canvas aspect (width / height × 100)",30,200,design.aspect,v->{design.aspect=v;});
+  toggle(root,"Fit rotated layer bounds",design.fitContent,v->{design.fitContent=v;preview.invalidate();});
+  root.addView(text("Fit mode removes unused outer canvas space using the rotated layer rectangles. Resize the widget on your home screen to match. A visible background keeps the full canvas.",12));
+  button(root,"Preview fitted widget",this::showFittedPreview);
   row(root,new String[]{"Save / apply","Pin widget"},new Runnable[]{this::save,()->{save();AppWidgetManager m=AppWidgetManager.getInstance(this);if(m.isRequestPinAppWidgetSupported())m.requestPinAppWidget(new ComponentName(this,Widget.class),null,null);else toast("Long press your home screen → Widgets → SOT Widget");}});
   heading(root,"02 / PRESETS");
   root.addView(text("Choose a layout, then customize it. Preview data is illustrative.",12));
@@ -63,6 +66,16 @@ public class Editor extends Activity {
   row(layerHeader,new String[]{"Move down","Move up"},new Runnable[]{()->move(-1),()->move(1)});
   controls=vertical();root.addView(controls);rebuildLayers();
   button(root,"Save / apply design",this::save);
+ }
+ void showFittedPreview(){
+  LinearLayout box=vertical();box.setPadding(dp(16),dp(12),dp(16),dp(12));
+  RectF bounds=design.contentBounds(design.logicalWidth(),design.logicalHeight());
+  float ratio=design.fitContent?bounds.width()/bounds.height():design.aspect/100f;
+  TextView note=text(String.format(Locale.US,"Content aspect %.2f : 1",ratio),14);box.addView(note);
+  ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setBackgroundColor(0xff14212a);
+  int bw=Math.max(1,Math.round(Math.min(600,600*ratio))),bh=Math.max(1,Math.round(bw/ratio));
+  image.setImageBitmap(design.render(this,snapshot,bw,bh));box.addView(image,new LinearLayout.LayoutParams(-1,dp(280)));
+  new AlertDialog.Builder(this).setTitle("Home-screen fit").setView(box).setPositiveButton("Close",null).show();
  }
  void usePreset(String name){design=Design.preset(name);selected=0;show();loadStats();}
  void presetGallery(){
@@ -102,7 +115,7 @@ public class Editor extends Activity {
  class Preview extends View {
   Paint p=new Paint(3);float ox,oy,w,h,downX,downY,startX,startY;boolean dragging;
   Preview(){super(Editor.this);setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
-  @Override protected void onDraw(Canvas c){super.onDraw(c);float aspect=design.aspect/100f;w=Math.min(getWidth(),getHeight()*aspect);h=w/aspect;ox=(getWidth()-w)/2;oy=(getHeight()-h)/2;c.save();c.translate(ox,oy);c.clipRect(0,0,w,h);p.setShader(new LinearGradient(0,0,w,h,new int[]{0xff080e15,0xff142b3b,0xff214653},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);design.draw(Editor.this,c,snapshot,w,h);
+  @Override protected void onDraw(Canvas c){super.onDraw(c);float aspect=design.aspect/100f;w=Math.min(getWidth(),getHeight()*aspect);h=w/aspect;ox=(getWidth()-w)/2;oy=(getHeight()-h)/2;c.save();c.translate(ox,oy);c.clipRect(0,0,w,h);p.setShader(new LinearGradient(0,0,w,h,new int[]{0xff080e15,0xff142b3b,0xff214653},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);design.draw(Editor.this,c,snapshot,w,h);if(design.fitContent){RectF b=design.contentBounds(w,h);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(0xffb9d9c8);p.setPathEffect(new DashPathEffect(new float[]{dp(4),dp(4)},0));c.drawRect(b,p);p.setPathEffect(null);p.setStyle(Paint.Style.FILL);}
    if(!design.layers.isEmpty()){Design.Layer l=design.layers.get(selected);float x=w*l.x/100,y=h*l.y/100,ww=w*l.w/100,hh=h*l.h/100;c.save();c.rotate(l.rotation,x+ww/2,y+hh/2);p.setColor(0xffa0c9df);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));c.drawRect(x,y,x+ww,y+hh,p);p.setStyle(Paint.Style.FILL);c.restore();}c.restore();}
   @Override public boolean onTouchEvent(android.view.MotionEvent e){if(design.layers.isEmpty())return false;Design.Layer l=design.layers.get(selected);switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:if(e.getX()<ox||e.getX()>ox+w||e.getY()<oy||e.getY()>oy+h)return false;getParent().requestDisallowInterceptTouchEvent(true);dragging=true;downX=e.getX();downY=e.getY();startX=l.x;startY=l.y;return true;case MotionEvent.ACTION_MOVE:if(dragging){l.x=Design.clamp(startX+(e.getX()-downX)*100/w,0,100);l.y=Design.clamp(startY+(e.getY()-downY)*100/h,0,100);invalidate();}return true;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:dragging=false;getParent().requestDisallowInterceptTouchEvent(false);properties();performClick();return true;}return true;}
   @Override public boolean performClick(){super.performClick();return true;}
