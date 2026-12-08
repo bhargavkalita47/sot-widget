@@ -23,3 +23,6 @@ Grant usage access, place widget, use another app for two minutes, return home, 
 
 ## Stable APK updates (v0.2.4 onward)
 Set repository Actions secret `SOT_SIGNING_BUNDLE` to the private signing bundle supplied to the owner. The workflow validates the pinned certificate and builds a signed release APK. Never commit the bundle or key. Keep a secure offline backup. Earlier debug builds used ephemeral keys and may require a one-time uninstall; export widget designs first. Later releases with the same certificate and increasing version codes install in place. Enable Usage Access and optional Home Refresh accessibility service after the migration. Home detection uses accessibility events plus a short foreground-event fallback while the phone is unlocked.
+
+## Automatic refresh fallback (v0.2.5)
+Open Studio and tap Enable automatic. Grant notification permission if desired. A visible foreground service refreshes every minute while unlocked and on wake/unlock, including while using other apps. It stops its timer with the display off, uses no wake lock, and is separately stoppable. Keep Home Refresh accessibility enabled for immediate launcher detection. After reboot or a system force-stop, reopen Studio to restart the service if needed. Diagnostics list the last attempted and successful update and its source. Permanent signing configuration is unchanged.

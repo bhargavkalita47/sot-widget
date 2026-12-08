@@ -40,13 +40,17 @@ public class Widget extends AppWidgetProvider {
   // Some launcher callbacks arrive before the provider ID query is refreshed.
   Set<String> known=c.getSharedPreferences("widget_registry",0).getStringSet("ids",Collections.emptySet());
   for(String value:known){try{int id=Integer.parseInt(value);AppWidgetProviderInfo info=mgr.getAppWidgetInfo(id);
-    if(info!=null&&(provider(c,false).equals(info.provider)||provider(c,true).equals(info.provider)))active.add(id);
+    if(info==null||provider(c,false).equals(info.provider)||provider(c,true).equals(info.provider))active.add(id);
    }catch(RuntimeException ignored){}}
   int[] result=new int[active.size()];int n=0;for(int id:active)result[n++]=id;return result;
  }
- static void refresh(Context c){Context app=c.getApplicationContext();int[] active=ids(app);if(active.length>0)worker.execute(()->update(app,active));}
- static void refreshOne(Context c,int id){Context app=c.getApplicationContext();if(id>0)worker.execute(()->update(app,new int[]{id}));}
- static void update(Context c,int[] ids){
+ static void refresh(Context c){refresh(c,"Launcher / editor");}
+ static void refresh(Context c,String source){
+  Context app=c.getApplicationContext();worker.execute(()->{int[] active=ids(app);recordAttempt(app,source,active.length);if(active.length>0)update(app,active,source);});
+ }
+ static void refreshOne(Context c,int id){Context app=c.getApplicationContext();if(id>0)worker.execute(()->update(app,new int[]{id},"Save / apply"));}
+ static void recordAttempt(Context c,String source,int count){c.getSharedPreferences("refresh_status",0).edit().putLong("last_attempt",System.currentTimeMillis()).putString("attempt_source",source).putInt("widget_count",count).apply();}
+ static void update(Context c,int[] ids,String source){
   if(ids.length==0)return;Usage.Snapshot s=Usage.read(c);AppWidgetManager mgr=AppWidgetManager.getInstance(c);
   for(int id:ids){ArrayList<Bitmap> bitmaps=new ArrayList<>();try{
    Bundle o=mgr.getAppWidgetOptions(id);Design design=Design.load(c,id);RemoteViews views=null;
@@ -65,8 +69,8 @@ public class Widget extends AppWidgetProvider {
     views=makeView(c,id,design,s,wd,hd,720,bitmaps);
    }
    mgr.updateAppWidget(id,views);
-   c.getSharedPreferences("refresh_status",0).edit().putLong("last_success",System.currentTimeMillis()).apply();
-  }catch(Exception failure){android.util.Log.w("SOTWidget","Render failed for widget "+id,failure);}finally{for(Bitmap b:bitmaps)b.recycle();}}
+   c.getSharedPreferences("refresh_status",0).edit().putLong("last_success",System.currentTimeMillis()).putString("success_source",source).remove("last_error").apply();
+  }catch(Exception failure){android.util.Log.w("SOTWidget","Render failed for widget "+id,failure);c.getSharedPreferences("refresh_status",0).edit().putString("last_error",failure.getClass().getSimpleName()+": "+String.valueOf(failure.getMessage())).apply();}finally{for(Bitmap b:bitmaps)b.recycle();}}
  }
  static RemoteViews makeView(Context c,int id,Design d,Usage.Snapshot s,float wd,float hd,int limit,List<Bitmap> bitmaps){
   float density=c.getResources().getDisplayMetrics().density;float scale=Math.min(density,Math.min(limit/Math.max(wd,1),limit/Math.max(hd,1)));
@@ -83,8 +87,9 @@ public class Widget extends AppWidgetProvider {
   if(PINNED.equals(i.getAction())){
    int id=i.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1);
    if(id>0){remember(c,id,isVertical(c,id));async(c,new int[]{id});}
-  }else if(REFRESH.equals(i.getAction())){int id=i.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1);async(c,id<0?ids(c):new int[]{id});}else super.onReceive(c,i);
+  }else if(REFRESH.equals(i.getAction())){int id=i.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1);if(id>0)remember(c,id,isVertical(c,id));async(c,id<0?ids(c):new int[]{id},"Tap");}else super.onReceive(c,i);
  }
- void async(Context c,int[] ids){PendingResult result=goAsync();Context app=c.getApplicationContext();worker.execute(()->{try{update(app,ids);}finally{result.finish();}});}
+ void async(Context c,int[] ids){async(c,ids,"Android widget event");}
+ void async(Context c,int[] ids,String source){PendingResult result=goAsync();Context app=c.getApplicationContext();worker.execute(()->{try{recordAttempt(app,source,ids.length);update(app,ids,source);}finally{result.finish();}});}
  @Override public void onDeleted(Context c,int[] ids){for(int id:ids){forget(c,id);c.getSharedPreferences("designs",0).edit().remove("widget_"+id).apply();}}
 }

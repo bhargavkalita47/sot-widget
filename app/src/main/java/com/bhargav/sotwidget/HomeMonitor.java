@@ -65,7 +65,7 @@ public class HomeMonitor extends AccessibilityService {
   if(next&&!home){home=true;refreshNow();}
   else if(!next)home=false;
  }
- void refreshNow(){if(!active())return;lastRefresh=SystemClock.elapsedRealtime();Widget.refresh(this);}
+ void refreshNow(){if(!active())return;lastRefresh=SystemClock.elapsedRealtime();Widget.refresh(this,"Home detected");}
  void checkForeground(){
   if(pending||!Usage.allowed(this))return;
   final int token=generation;final boolean seed=needsSeed;
