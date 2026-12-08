@@ -1,0 +1,1 @@
+<resources><string name="monitor_description">Optional: detects the foreground app package to refresh widgets on the home screen. No window content is read or stored, and no data is transmitted.</string></resources>
